@@ -89,8 +89,10 @@ static NSString *ATMD5(NSString *input);
 
     NSUInteger generation = ++_generation;
 
+    // 私有截屏接口需在主线程调用，避免后台线程取到空白画面。
+    UIImage *image = [self captureScreenImage];
+
     dispatch_async(self.workQueue, ^{
-        UIImage *image = [self captureScreenImage];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (generation != self.generation) {
                 return;
@@ -101,7 +103,7 @@ static NSString *ATMD5(NSString *input);
         if (!prefs.uploadConsent || prefs.appID.length == 0 || prefs.secretKey.length == 0) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (generation != self.generation) return;
-                [self.overlayController showMessage:@"请先在设置里同意上传并填写 App ID 与 Secret Key。"];
+                [self.overlayController showMessage:@"请先在设置里同意上传并填写 App ID 与 Secret Key。" sourceImage:image];
             });
             return;
         }
@@ -110,10 +112,13 @@ static NSString *ATMD5(NSString *input);
         if (!imageData) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (generation != self.generation) return;
-                [self.overlayController showMessage:@"截屏失败，未能获取当前屏幕。"];
+                [self.overlayController showMessage:@"截屏失败，未能获取当前屏幕。" sourceImage:image];
             });
             return;
         }
+
+        // 调试用：落盘本次截图，便于核对上传画面是否正常。
+        [self debugDumpImageData:imageData];
 
         [self requestTranslationWithImageData:imageData
                                         image:image
@@ -157,31 +162,49 @@ static NSString *ATMD5(NSString *input);
 #pragma mark - Snapshot
 
 - (nullable UIImage *)captureScreenImage {
+    // 1) SSMainScreenSnapshotter（原插件使用的链路）
     Class snapshotClass = NSClassFromString(@"SSMainScreenSnapshotter");
-    if (!snapshotClass) {
-        return nil;
+    if (snapshotClass) {
+        id snapshotter = nil;
+        if ([snapshotClass respondsToSelector:@selector(snapshotterForScreen:)]) {
+            snapshotter = [snapshotClass performSelector:@selector(snapshotterForScreen:) withObject:[UIScreen mainScreen]];
+        } else {
+            snapshotter = [[snapshotClass alloc] init];
+        }
+        if (snapshotter) {
+            @try {
+                if ([snapshotter respondsToSelector:@selector(takeNativeScreenshot)]) {
+                    UIImage *img = [snapshotter performSelector:@selector(takeNativeScreenshot)];
+                    if (img) return img;
+                }
+                if ([snapshotter respondsToSelector:@selector(takeScreenshot)]) {
+                    UIImage *img = [snapshotter performSelector:@selector(takeScreenshot)];
+                    if (img) return img;
+                }
+            } @catch (__unused NSException *exception) {
+            }
+        }
     }
 
-    id snapshotter = nil;
-    if ([snapshotClass respondsToSelector:@selector(snapshotterForScreen:)]) {
-        snapshotter = [snapshotClass performSelector:@selector(snapshotterForScreen:) withObject:[UIScreen mainScreen]];
-    } else {
-        snapshotter = [[snapshotClass alloc] init];
-    }
-    if (!snapshotter) {
-        return nil;
+    // 2) 回退：SSScreenCapturer（iOS 16 截图链路）
+    Class capturerClass = NSClassFromString(@"SSScreenCapturer");
+    if (capturerClass) {
+        id capturer = nil;
+        if ([capturerClass respondsToSelector:@selector(sharedInstance)]) {
+            capturer = [capturerClass performSelector:@selector(sharedInstance)];
+        } else {
+            capturer = [[capturerClass alloc] init];
+        }
+        if (capturer) {
+            @try {
+                if ([capturer respondsToSelector:@selector(takeScreenshot)]) {
+                    return [capturer performSelector:@selector(takeScreenshot)];
+                }
+            } @catch (__unused NSException *exception) {
+            }
+        }
     }
 
-    @try {
-        if ([snapshotter respondsToSelector:@selector(takeNativeScreenshot)]) {
-            return [snapshotter performSelector:@selector(takeNativeScreenshot)];
-        }
-        if ([snapshotter respondsToSelector:@selector(takeScreenshot)]) {
-            return [snapshotter performSelector:@selector(takeScreenshot)];
-        }
-    } @catch (__unused NSException *exception) {
-        return nil;
-    }
     return nil;
 }
 
@@ -246,7 +269,7 @@ static NSString *ATMD5(NSString *input);
             }
 
             if (error) {
-                [self.overlayController showMessage:[NSString stringWithFormat:@"网络请求失败：%@", error.localizedDescription]];
+                [self.overlayController showMessage:[NSString stringWithFormat:@"网络请求失败：%@", error.localizedDescription] sourceImage:image];
                 return;
             }
 
@@ -258,7 +281,7 @@ static NSString *ATMD5(NSString *input);
             NSString *code = [NSString stringWithFormat:@"%@", json[@"code"] ?: json[@"error_code"] ?: @""];
             if (![code isEqualToString:@"200"] && ![code isEqualToString:@"0"]) {
                 NSString *message = json[@"msg"] ?: json[@"error_msg"] ?: @"翻译服务返回错误。";
-                [self.overlayController showMessage:[NSString stringWithFormat:@"%@（%@）", message, code]];
+                [self.overlayController showMessage:[NSString stringWithFormat:@"%@（%@）", message, code] sourceImage:image];
                 return;
             }
 
@@ -289,6 +312,17 @@ static NSString *ATMD5(NSString *input);
         });
     }];
     [task resume];
+}
+
+#pragma mark - Debug
+
+- (void)debugDumpImageData:(NSData *)imageData {
+    NSString *dir = @"/var/mobile/Documents";
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (![fm fileExistsAtPath:dir]) {
+        [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    }
+    [imageData writeToFile:[dir stringByAppendingPathComponent:@"ActionLingo_capture.jpg"] atomically:YES];
 }
 
 #pragma mark - MD5
