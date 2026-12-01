@@ -328,29 +328,32 @@ static BOOL ATImageUsable(UIImage *image) {
                                                     prefs.appID, imageDigest, salt, cuid, mac, prefs.secretKey];
     NSString *sign = ATMD5(signSource);
 
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:kATTranslateEndpoint]];
+    // 与原版 iOS 二进制一致：鉴权与语种参数放在 URL Query，multipart 请求体只携带图片文件。
+    NSURLComponents *components = [NSURLComponents componentsWithString:kATTranslateEndpoint];
+    NSArray<NSDictionary<NSString *, NSString *> *> *queryParams = @[
+        @{ @"from": prefs.fromLanguage },
+        @{ @"to": prefs.toLanguage },
+        @{ @"appid": prefs.appID },
+        @{ @"salt": salt },
+        @{ @"cuid": cuid },
+        @{ @"mac": mac },
+        @{ @"version": version },
+        @{ @"paste": paste },
+        @{ @"sign": sign },
+    ];
+    NSMutableArray<NSURLQueryItem *> *queryItems = [NSMutableArray array];
+    for (NSDictionary<NSString *, NSString *> *param in queryParams) {
+        NSString *name = param.allKeys.firstObject;
+        [queryItems addObject:[NSURLQueryItem queryItemWithName:name value:param[name]]];
+    }
+    components.queryItems = queryItems;
+
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:components.URL];
     request.HTTPMethod = @"POST";
     [request setValue:[NSString stringWithFormat:@"multipart/form-data; boundary=%@", boundary] forHTTPHeaderField:@"Content-Type"];
     request.timeoutInterval = 15.0;
 
     NSMutableData *body = [NSMutableData data];
-    void (^addField)(NSString *, NSString *) = ^(NSString *name, NSString *value) {
-        [body appendData:[[NSString stringWithFormat:@"--%@\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
-        [body appendData:[[NSString stringWithFormat:@"Content-Disposition: form-data; name=\"%@\"\r\n\r\n", name] dataUsingEncoding:NSUTF8StringEncoding]];
-        [body appendData:[[NSString stringWithFormat:@"%@\r\n", value] dataUsingEncoding:NSUTF8StringEncoding]];
-    };
-
-    addField(@"from", prefs.fromLanguage);
-    addField(@"to", prefs.toLanguage);
-    addField(@"appid", prefs.appID);
-    addField(@"salt", salt);
-    addField(@"cuid", cuid);
-    addField(@"mac", mac);
-    addField(@"version", version);
-    addField(@"paste", paste);
-    addField(@"erase", @"0");
-    addField(@"sign", sign);
-
     [body appendData:[[NSString stringWithFormat:@"--%@\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
     [body appendData:[@"Content-Disposition: form-data; name=\"image\"; filename=\"screenshot.jpg\"\r\n" dataUsingEncoding:NSUTF8StringEncoding]];
     [body appendData:[@"Content-Type: image/jpeg\r\n\r\n" dataUsingEncoding:NSUTF8StringEncoding]];
@@ -387,7 +390,10 @@ static BOOL ATImageUsable(UIImage *image) {
             }
 
             NSDictionary *result = [json isKindOfClass:[NSDictionary class]] ? json[@"data"] : nil;
-            NSString *pasteImg = [result isKindOfClass:[NSDictionary class]] ? result[@"paste_img"] : nil;
+            NSString *pasteImg = nil;
+            if ([result isKindOfClass:[NSDictionary class]]) {
+                pasteImg = result[@"paste_img"] ?: result[@"pasteImg"];
+            }
             UIImage *translated = nil;
             if ([pasteImg isKindOfClass:[NSString class]] && pasteImg.length > 0) {
                 NSData *decoded = [[NSData alloc] initWithBase64EncodedString:pasteImg options:0];
@@ -401,6 +407,11 @@ static BOOL ATImageUsable(UIImage *image) {
                     for (id line in lines) {
                         if ([line isKindOfClass:[NSString class]]) {
                             [content addObject:line];
+                        } else if ([line isKindOfClass:[NSDictionary class]]) {
+                            NSString *dst = line[@"dst"] ?: line[@"target_text"];
+                            NSString *src = line[@"src"] ?: line[@"source_text"];
+                            if (dst.length > 0) [content addObject:dst];
+                            else if (src.length > 0) [content addObject:src];
                         }
                     }
                 }
@@ -427,7 +438,6 @@ static BOOL ATImageUsable(UIImage *image) {
 
     CGSize size = image ? image.size : CGSizeZero;
     CGFloat luma = [self meanLuminanceOfImage:image];
-    self.lastLuminance = luma;
     NSString *info = [NSString stringWithFormat:@"capture source: %@\njpeg bytes: %lu\npixel size: %.0f x %.0f\nscale: %.2f\nmean luminance: %.3f\n",
                       self.lastCaptureSource ?: @"?",
                       (unsigned long)imageData.length, size.width, size.height,
