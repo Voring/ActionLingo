@@ -7,6 +7,8 @@
 
 static NSString *const kATTranslateEndpoint = @"https://fanyi-api.baidu.com/api/trans/sdk/picture";
 
+static NSString *ATMD5(NSString *input);
+
 @interface ATManager ()
 @property (nonatomic, strong) dispatch_queue_t workQueue;
 @property (nonatomic, strong) UIWindow *overlayWindow;
