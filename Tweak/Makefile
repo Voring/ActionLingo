@@ -18,7 +18,6 @@ ActionLingo_CFLAGS += -IURLScheme
 ActionLingo_FRAMEWORKS += Foundation
 ActionLingo_FRAMEWORKS += CoreGraphics
 ActionLingo_FRAMEWORKS += UIKit
-ActionLingo_PRIVATE_FRAMEWORKS += ScreenshotServices
 
 ActionLingo_LIBRARIES += substrate
 ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
