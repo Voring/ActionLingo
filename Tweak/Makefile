@@ -1,28 +1,24 @@
-TWEAK_NAME := ActionLingo
-ActionLingo_USE_MODULES := 0
+TWEAK_NAME := ActionLingoScheme
+ActionLingoScheme_USE_MODULES := 0
 
-ActionLingo_FILES += ATManager.m
-ActionLingo_FILES += ATOverlayController.m
-ActionLingo_FILES += ATInsetLabel.m
-ActionLingo_FILES += ATHooks.m
-ActionLingo_FILES += Common/ATPreferences.m
-ActionLingo_FILES += URLScheme/ActionLingoURLProtocol.m
-ActionLingo_FILES += URLScheme/ActionLingoURLHandler.m
-ActionLingo_FILES += URLScheme/ActionLingoDispatchHooks.m
+ActionLingoScheme_FILES += SchemeURLHandler.m
+ActionLingoScheme_FILES += SchemeDispatchHooks.m
 
-ActionLingo_CFLAGS += -fobjc-arc
-ActionLingo_CFLAGS += -I.
-ActionLingo_CFLAGS += -ICommon
-ActionLingo_CFLAGS += -IURLScheme
-ActionLingo_CFLAGS += -Wno-deprecated-declarations
+ActionLingoScheme_CFLAGS += -fobjc-arc
+ActionLingoScheme_CFLAGS += -I.
+ActionLingoScheme_CFLAGS += -Wno-deprecated-declarations
 
-ActionLingo_FRAMEWORKS += Foundation
-ActionLingo_FRAMEWORKS += CoreGraphics
-ActionLingo_FRAMEWORKS += UIKit
+ActionLingoScheme_FRAMEWORKS += Foundation
+ActionLingoScheme_FRAMEWORKS += UIKit
 
-ActionLingo_LIBRARIES += substrate
+ActionLingoScheme_LIBRARIES += substrate
 ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
-ActionLingo_LIBRARIES += roothide
+ActionLingoScheme_LIBRARIES += roothide
+endif
+
+# 本地 Linux 工具链用 lld；macOS CI 走 Apple ld64。
+ifneq ($(shell uname -s),Darwin)
+ActionLingoScheme_LDFLAGS += -fuse-ld=lld
 endif
 
 include $(THEOS)/makefiles/common.mk
