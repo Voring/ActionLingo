@@ -7,6 +7,8 @@
 
 static NSString *const kATTranslateEndpoint = @"https://fanyi-api.baidu.com/api/trans/sdk/picture";
 
+static NSString *ATMD5Digest(const void *bytes, CC_LONG length);
+static NSString *ATMD5Data(NSData *data);
 static NSString *ATMD5(NSString *input);
 
 @interface ATManager ()
@@ -190,12 +192,18 @@ static NSString *ATMD5(NSString *input);
                                   prefs:(ATPreferences *)prefs
                              generation:(NSUInteger)generation {
     NSString *boundary = [NSString stringWithFormat:@"----ActionLingo%@", [[NSUUID UUID] UUIDString]];
-    NSString *cuid = [[UIDevice currentDevice].identifierForVendor UUIDString] ?: @"actionlingo";
+    NSString *cuid = @"APICUID";
+    NSString *mac = @"mac";
+    NSString *version = @"3";
+    NSString *paste = @"0";
     NSString *salt = [NSString stringWithFormat:@"%u", arc4random() % 100000];
-    NSString *base64 = [imageData base64EncodedStringWithOptions:0];
 
-    NSString *sign = ATMD5([NSString stringWithFormat:@"%@%@%@%@%@",
-                                                    prefs.appID, base64, salt, cuid, prefs.secretKey]);
+    // 内层：图片 JPEG 字节的 MD5（小写 hex）
+    NSString *imageDigest = ATMD5Data(imageData);
+    // 外层签名：appid + 图片摘要 + salt + cuid + mac + secretKey
+    NSString *signSource = [NSString stringWithFormat:@"%@%@%@%@%@%@",
+                                                    prefs.appID, imageDigest, salt, cuid, mac, prefs.secretKey];
+    NSString *sign = ATMD5(signSource);
 
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:kATTranslateEndpoint]];
     request.HTTPMethod = @"POST";
@@ -212,8 +220,11 @@ static NSString *ATMD5(NSString *input);
     addField(@"from", prefs.fromLanguage);
     addField(@"to", prefs.toLanguage);
     addField(@"appid", prefs.appID);
-    addField(@"cuid", cuid);
     addField(@"salt", salt);
+    addField(@"cuid", cuid);
+    addField(@"mac", mac);
+    addField(@"version", version);
+    addField(@"paste", paste);
     addField(@"sign", sign);
 
     [body appendData:[[NSString stringWithFormat:@"--%@\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
@@ -282,15 +293,23 @@ static NSString *ATMD5(NSString *input);
 
 #pragma mark - MD5
 
-static NSString *ATMD5(NSString *input) {
-    const char *cString = [input UTF8String];
+static NSString *ATMD5Digest(const void *bytes, CC_LONG length) {
     unsigned char digest[CC_MD5_DIGEST_LENGTH];
-    CC_MD5(cString, (CC_LONG)strlen(cString), digest);
+    CC_MD5(bytes, length, digest);
     NSMutableString *output = [NSMutableString stringWithCapacity:CC_MD5_DIGEST_LENGTH * 2];
     for (NSInteger i = 0; i < CC_MD5_DIGEST_LENGTH; i++) {
         [output appendFormat:@"%02x", digest[i]];
     }
     return output;
+}
+
+static NSString *ATMD5Data(NSData *data) {
+    return ATMD5Digest(data.bytes, (CC_LONG)data.length);
+}
+
+static NSString *ATMD5(NSString *input) {
+    const char *cString = [input UTF8String];
+    return ATMD5Digest(cString, (CC_LONG)strlen(cString));
 }
 
 @end
