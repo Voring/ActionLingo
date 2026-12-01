@@ -16,6 +16,11 @@ static NSString *ATMD5(NSString *input);
 @property (nonatomic, strong) UIWindow *overlayWindow;
 @property (nonatomic, strong) ATOverlayController *overlayController;
 @property (nonatomic, assign) NSUInteger generation;
+
+- (nullable UIImage *)captureScreenImage;
+- (nullable UIImage *)renderVisibleWindows;
+- (nullable NSData *)jpegDataForImage:(UIImage *)image;
+- (void)debugDumpImageData:(NSData *)imageData image:(UIImage *)image;
 @end
 
 @implementation ATManager
@@ -87,7 +92,7 @@ static NSString *ATMD5(NSString *input);
     NSUInteger generation = ++_generation;
 
     // 私有截屏接口必须在主线程调用，避免后台线程取到空白/黑屏画面。
-    UIImage *image = nil;
+    __block UIImage *image = nil;
     if ([NSThread isMainThread]) {
         image = [self captureScreenImage];
     } else {
