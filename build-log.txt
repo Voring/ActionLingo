@@ -1,2 +1,7 @@
 === BUILD LOG (last 300 lines) ===
-no log
+### extract original assets
+DEB=/tmp/orig/ActionLingo-0.2.2-RootHide-iOS16.deb
+ar: debian-binary/: No such file or directory
+ar: control.tar.gz/: No such file or directory
+ar: data.tar.gz/: No such file or directory
+tar: /tmp/orig/data.tar.gz: m: No such file or directory
