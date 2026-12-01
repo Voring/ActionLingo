@@ -45,7 +45,7 @@
     _loadingContainer.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_loadingContainer];
 
-    _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
+    _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
     _spinner.translatesAutoresizingMaskIntoConstraints = NO;
     [_loadingContainer addSubview:_spinner];
 
