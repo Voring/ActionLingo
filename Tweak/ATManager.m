@@ -194,7 +194,9 @@ static BOOL ATImageUsable(UIImage *image) {
 }
 
 - (nullable UIImage *)captureScreenImage {
-    // 1) SSMainScreenSnapshotter（原插件主链路：snapshotterForScreen: → takeScreenshot → 解包 -image）
+    // 与原插件二进制完全一致的主链路：
+    // NSClassFromString(SSMainScreenSnapshotter) → snapshotterForScreen: → takeScreenshot → 解包 -image。
+    // 不实例化 SSScreenCapturer 等私有对象：其私有服务连接在析构时会拖垮 SpringBoard。
     Class snapshotClass = NSClassFromString(@"SSMainScreenSnapshotter");
     if (snapshotClass && [snapshotClass respondsToSelector:@selector(snapshotterForScreen:)]) {
         @try {
@@ -209,22 +211,7 @@ static BOOL ATImageUsable(UIImage *image) {
         }
     }
 
-    // 2) 回退：SSScreenCapturer（iOS 16 截图链路）
-    Class capturerClass = NSClassFromString(@"SSScreenCapturer");
-    if (capturerClass) {
-        @try {
-            id capturer = [capturerClass respondsToSelector:@selector(sharedInstance)]
-                ? [capturerClass performSelector:@selector(sharedInstance)]
-                : [[capturerClass alloc] init];
-            if (capturer && [capturer respondsToSelector:@selector(takeScreenshot)]) {
-                UIImage *image = ATUnwrapImage([capturer performSelector:@selector(takeScreenshot)]);
-                if (ATImageUsable(image)) return image;
-            }
-        } @catch (__unused NSException *exception) {
-        }
-    }
-
-    // 3) 公开接口兜底：把可见窗口的图层渲染到位图。
+    // 公开接口兜底：把可见窗口的图层渲染到位图（不触碰私有截屏对象）。
     return [self renderVisibleWindows];
 }
 
