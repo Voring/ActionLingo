@@ -1,0 +1,64 @@
+name: Build ActionLingo
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: brew install ldid xz make
+
+      - name: Setup Theos (roothide)
+        run: |
+          git clone --recursive --depth 1 https://github.com/roothide/theos.git "$HOME/theos"
+
+      - name: Install iOS 16.5 SDK
+        run: |
+          git clone --filter=blob:none --sparse --depth 1 https://github.com/theos/sdks.git /tmp/sdks
+          cd /tmp/sdks
+          git sparse-checkout set iPhoneOS16.5.sdk
+          rm -rf "$HOME/theos/sdks"
+          mv /tmp/sdks "$HOME/theos/sdks"
+          ls "$HOME/theos/sdks"
+
+      - name: Build roothide package
+        run: |
+          export THEOS="$HOME/theos"
+          chmod +x ./build.sh
+          ./build.sh roothide
+
+      - name: Diagnostics
+        if: always()
+        run: |
+          pwd
+          ls -l packages 2>&1 || true
+          ls -l out 2>&1 || true
+
+      - name: Upload deb artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: actionlingo-roothide-deb
+          path: packages/*.deb
+          if-no-files-found: warn
+
+      - name: Release deb
+        if: success()
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: ActionLingo roothide build ${{ github.run_number }}
+          files: packages/*.deb
+          fail_on_unmatched_files: false
