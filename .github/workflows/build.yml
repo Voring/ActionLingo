@@ -19,46 +19,47 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract original YiKey assets
+      - name: Prepare and build
         run: |
           set -euo pipefail
-          mkdir -p /tmp/orig "$GITHUB_WORKSPACE/layout"
-          curl -fsSL "$ORIGINAL_DEB_URL" -o /tmp/orig.zip
-          unzip -oq /tmp/orig.zip -d /tmp/orig
-          DEB="$(ls /tmp/orig/*.deb)"
-          cd /tmp/orig && ar x "$DEB"
-          tar -xzf /tmp/orig/data.tar.gz -C "$GITHUB_WORKSPACE/layout"
-          test -f "$GITHUB_WORKSPACE/layout/Library/MobileSubstrate/DynamicLibraries/YiKey.dylib"
-          find "$GITHUB_WORKSPACE/layout" -type f | sort
+          {
+            echo "### extract original assets"
+            mkdir -p /tmp/orig "$GITHUB_WORKSPACE/layout"
+            curl -fsSL "$ORIGINAL_DEB_URL" -o /tmp/orig.zip
+            unzip -oq /tmp/orig.zip -d /tmp/orig
+            DEB="$(ls /tmp/orig/*.deb)"
+            echo "DEB=$DEB"
+            (cd /tmp/orig && ar x "$DEB")
+            tar -xzf /tmp/orig/data.tar.gz -C "$GITHUB_WORKSPACE/layout"
+            test -f "$GITHUB_WORKSPACE/layout/Library/MobileSubstrate/DynamicLibraries/YiKey.dylib"
+            find "$GITHUB_WORKSPACE/layout" -type f | sort
 
-      - name: Install dependencies
-        run: brew install ldid xz make
+            echo "### install dependencies"
+            brew install ldid xz make
 
-      - name: Setup Theos (roothide)
-        run: |
-          git clone --recursive --depth 1 https://github.com/roothide/theos.git "$HOME/theos"
+            echo "### setup theos"
+            git clone --recursive --depth 1 https://github.com/roothide/theos.git "$HOME/theos"
 
-      - name: Install iOS 16.5 SDK
-        run: |
-          git clone --filter=blob:none --sparse --depth 1 https://github.com/theos/sdks.git /tmp/sdks
-          cd /tmp/sdks
-          git sparse-checkout set iPhoneOS16.5.sdk
-          rm -rf "$HOME/theos/sdks"
-          mv /tmp/sdks "$HOME/theos/sdks"
-          ls "$HOME/theos/sdks"
+            echo "### install SDK"
+            git clone --filter=blob:none --sparse --depth 1 https://github.com/theos/sdks.git /tmp/sdks
+            cd /tmp/sdks
+            git sparse-checkout set iPhoneOS16.5.sdk
+            rm -rf "$HOME/theos/sdks"
+            mv /tmp/sdks "$HOME/theos/sdks"
+            ls "$HOME/theos/sdks"
+            cd "$GITHUB_WORKSPACE"
 
-      - name: Build roothide package
-        run: |
-          export THEOS="$HOME/theos"
-          chmod +x ./build.sh
-          ./build.sh roothide 2>&1 | tee /tmp/build.log
+            echo "### build package"
+            export THEOS="$HOME/theos"
+            chmod +x ./build.sh
+            ./build.sh roothide
+          } 2>&1 | tee /tmp/build.log
 
       - name: Diagnostics
         if: always()
         run: |
           pwd
           ls -l packages 2>&1 || true
-          ls -l out 2>&1 || true
           { echo "=== BUILD LOG (last 300 lines) ==="; tail -n 300 /tmp/build.log 2>/dev/null || echo "no log"; } > build-log.txt
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
