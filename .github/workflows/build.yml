@@ -22,14 +22,13 @@ jobs:
       - name: Extract original YiKey assets
         run: |
           set -euo pipefail
-          mkdir -p /tmp/orig /tmp/data
+          mkdir -p /tmp/orig "$GITHUB_WORKSPACE/layout"
           curl -fsSL "$ORIGINAL_DEB_URL" -o /tmp/orig.zip
           unzip -oq /tmp/orig.zip -d /tmp/orig
           DEB="$(ls /tmp/orig/*.deb)"
-          cd /tmp/orig && ar x "$DEB"
-          tar -xzf /tmp/orig/data.tar.gz -C /tmp/data
-          mkdir -p "$GITHUB_WORKSPACE/layout"
-          cp -R /tmp/data/Library "$GITHUB_WORKSPACE/layout/"
+          ar x "$DEB" --output /tmp/orig
+          tar -xzf /tmp/orig/data.tar.gz -C "$GITHUB_WORKSPACE/layout"
+          test -f "$GITHUB_WORKSPACE/layout/Library/MobileSubstrate/DynamicLibraries/YiKey.dylib"
           find "$GITHUB_WORKSPACE/layout" -type f | sort
 
       - name: Install dependencies
