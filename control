@@ -1,0 +1,9 @@
+Package: com.eason.yikey
+Name: ActionLingo
+Version: 0.2.2-1
+Architecture: iphoneos-arm64
+Description: 短按系统截图，长按快速翻译，点按切换原文与译文；支持 actionlingo:// URL 唤起。
+Maintainer: Voring
+Author: Voring
+Section: Tweaks
+Depends: firmware (>= 16.0), mobilesubstrate, preferenceloader

@@ -1,0 +1,11 @@
+*.o
+*.Td
+*.stamp
+*.dylib
+*.deb
+.theos/
+packages/
+out/
+build/
+.DS_Store
+*.xcuserstate
