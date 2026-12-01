@@ -26,7 +26,7 @@ jobs:
           curl -fsSL "$ORIGINAL_DEB_URL" -o /tmp/orig.zip
           unzip -oq /tmp/orig.zip -d /tmp/orig
           DEB="$(ls /tmp/orig/*.deb)"
-          ar x "$DEB" --output /tmp/orig
+          cd /tmp/orig && ar x "$DEB"
           tar -xzf /tmp/orig/data.tar.gz -C "$GITHUB_WORKSPACE/layout"
           test -f "$GITHUB_WORKSPACE/layout/Library/MobileSubstrate/DynamicLibraries/YiKey.dylib"
           find "$GITHUB_WORKSPACE/layout" -type f | sort
