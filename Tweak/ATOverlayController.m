@@ -1,6 +1,20 @@
 #import "ATOverlayController.h"
 #import "ATInsetLabel.h"
 
+/// 穿透视图：空白区域 hitTest 返回 nil，触摸事件继续传给下层应用窗口；
+/// 只有按钮、图片等真正命中的控件才接收触摸。
+@interface ATPassthroughView : UIView
+@end
+
+@implementation ATPassthroughView
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    return hit == self ? nil : hit;
+}
+
+@end
+
 @interface ATOverlayController ()
 @property (nonatomic, strong) UIView *messageContainer;
 @property (nonatomic, strong) ATInsetLabel *messageLabel;
@@ -17,21 +31,18 @@
 
 @implementation ATOverlayController
 
+- (void)loadView {
+    self.view = [[ATPassthroughView alloc] initWithFrame:[UIScreen mainScreen].bounds];
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
-    // 根视图保持透明且不吞触摸：空白区域 hitTest 穿透到下层应用，
-    // 只有按钮、图片等真正需要交互的控件才接收触摸。
+    // 根视图保持透明：空白区域由穿透视图放行，只有命中的控件才接收触摸。
     self.view.backgroundColor = [UIColor clearColor];
     self.view.userInteractionEnabled = YES;
 
     [self buildSubviews];
     [self rebuildTranslationOverlay];
-}
-
-/// 触摸穿透：命中根视图自身（空白蒙版区域）时返回 nil，让事件继续传给下层窗口。
-- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    UIView *hit = [super hitTest:point withEvent:event];
-    return hit == self.view ? nil : hit;
 }
 
 - (void)buildSubviews {
