@@ -84,13 +84,17 @@ static NSString *ATMD5(NSString *input);
         return;
     }
 
-    [self.overlayController showLoadingWithImage:nil];
-    [self showOverlay];
-
     NSUInteger generation = ++_generation;
 
-    // 私有截屏接口需在主线程调用，避免后台线程取到空白画面。
-    UIImage *image = [self captureScreenImage];
+    // 私有截屏接口必须在主线程调用，避免后台线程取到空白/黑屏画面。
+    UIImage *image = nil;
+    if ([NSThread isMainThread]) {
+        image = [self captureScreenImage];
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), ^{
+            image = [self captureScreenImage];
+        });
+    }
 
     dispatch_async(self.workQueue, ^{
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -98,6 +102,7 @@ static NSString *ATMD5(NSString *input);
                 return;
             }
             [self.overlayController showLoadingWithImage:image];
+            [self showOverlay];
         });
 
         if (!prefs.uploadConsent || prefs.appID.length == 0 || prefs.secretKey.length == 0) {
@@ -108,7 +113,7 @@ static NSString *ATMD5(NSString *input);
             return;
         }
 
-        NSData *imageData = image ? UIImageJPEGRepresentation(image, 0.85) : nil;
+        NSData *imageData = [self jpegDataForImage:image];
         if (!imageData) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (generation != self.generation) return;
@@ -117,8 +122,8 @@ static NSString *ATMD5(NSString *input);
             return;
         }
 
-        // 调试用：落盘本次截图，便于核对上传画面是否正常。
-        [self debugDumpImageData:imageData];
+        // 调试用：落盘本次截图与像素信息，便于核对上传画面是否正常。
+        [self debugDumpImageData:imageData image:image];
 
         [self requestTranslationWithImageData:imageData
                                         image:image
@@ -161,51 +166,94 @@ static NSString *ATMD5(NSString *input);
 
 #pragma mark - Snapshot
 
-- (nullable UIImage *)captureScreenImage {
-    // 1) SSMainScreenSnapshotter（原插件使用的链路）
-    Class snapshotClass = NSClassFromString(@"SSMainScreenSnapshotter");
-    if (snapshotClass) {
-        id snapshotter = nil;
-        if ([snapshotClass respondsToSelector:@selector(snapshotterForScreen:)]) {
-            snapshotter = [snapshotClass performSelector:@selector(snapshotterForScreen:) withObject:[UIScreen mainScreen]];
-        } else {
-            snapshotter = [[snapshotClass alloc] init];
+/// 把私有接口返回的包装对象解包成 UIImage：若本身是 UIImage 直接返回，
+/// 否则响应 `-image` 选择器时再取一次（与原插件二进制一致）。
+static UIImage *ATUnwrapImage(id object) {
+    if (!object) return nil;
+    if ([object isKindOfClass:[UIImage class]]) {
+        return (UIImage *)object;
+    }
+    if ([object respondsToSelector:@selector(image)]) {
+        id inner = [object performSelector:@selector(image)];
+        if ([inner isKindOfClass:[UIImage class]]) {
+            return (UIImage *)inner;
         }
-        if (snapshotter) {
-            @try {
-                if ([snapshotter respondsToSelector:@selector(takeNativeScreenshot)]) {
-                    UIImage *img = [snapshotter performSelector:@selector(takeNativeScreenshot)];
-                    if (img) return img;
-                }
-                if ([snapshotter respondsToSelector:@selector(takeScreenshot)]) {
-                    UIImage *img = [snapshotter performSelector:@selector(takeScreenshot)];
-                    if (img) return img;
-                }
-            } @catch (__unused NSException *exception) {
+    }
+    return nil;
+}
+
+static BOOL ATImageUsable(UIImage *image) {
+    if (!image) return NO;
+    CGSize size = image.size;
+    return size.width > 1 && size.height > 1 && image.CGImage != NULL;
+}
+
+- (nullable UIImage *)captureScreenImage {
+    // 1) SSMainScreenSnapshotter（原插件主链路：snapshotterForScreen: → takeScreenshot → 解包 -image）
+    Class snapshotClass = NSClassFromString(@"SSMainScreenSnapshotter");
+    if (snapshotClass && [snapshotClass respondsToSelector:@selector(snapshotterForScreen:)]) {
+        @try {
+            id snapshotter = [snapshotClass performSelector:@selector(snapshotterForScreen:)
+                                                 withObject:[UIScreen mainScreen]];
+            if (snapshotter && [snapshotter respondsToSelector:@selector(takeScreenshot)]) {
+                id result = [snapshotter performSelector:@selector(takeScreenshot)];
+                UIImage *image = ATUnwrapImage(result);
+                if (ATImageUsable(image)) return image;
             }
+        } @catch (__unused NSException *exception) {
         }
     }
 
     // 2) 回退：SSScreenCapturer（iOS 16 截图链路）
     Class capturerClass = NSClassFromString(@"SSScreenCapturer");
     if (capturerClass) {
-        id capturer = nil;
-        if ([capturerClass respondsToSelector:@selector(sharedInstance)]) {
-            capturer = [capturerClass performSelector:@selector(sharedInstance)];
-        } else {
-            capturer = [[capturerClass alloc] init];
-        }
-        if (capturer) {
-            @try {
-                if ([capturer respondsToSelector:@selector(takeScreenshot)]) {
-                    return [capturer performSelector:@selector(takeScreenshot)];
-                }
-            } @catch (__unused NSException *exception) {
+        @try {
+            id capturer = [capturerClass respondsToSelector:@selector(sharedInstance)]
+                ? [capturerClass performSelector:@selector(sharedInstance)]
+                : [[capturerClass alloc] init];
+            if (capturer && [capturer respondsToSelector:@selector(takeScreenshot)]) {
+                UIImage *image = ATUnwrapImage([capturer performSelector:@selector(takeScreenshot)]);
+                if (ATImageUsable(image)) return image;
             }
+        } @catch (__unused NSException *exception) {
         }
     }
 
-    return nil;
+    // 3) 公开接口兜底：把可见窗口的图层渲染到位图。
+    return [self renderVisibleWindows];
+}
+
+- (nullable UIImage *)renderVisibleWindows {
+    UIWindowScene *scene = nil;
+    for (UIScene *s in [UIApplication sharedApplication].connectedScenes) {
+        if ([s isKindOfClass:[UIWindowScene class]]) { scene = (UIWindowScene *)s; break; }
+    }
+    if (!scene) return nil;
+    CGRect bounds = [UIScreen mainScreen].bounds;
+    UIGraphicsBeginImageContextWithOptions(bounds.size, NO, 0);
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    for (UIWindow *window in scene.windows) {
+        if (window.isHidden) continue;
+        [window.layer renderInContext:ctx];
+    }
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return ATImageUsable(image) ? image : nil;
+}
+
+/// 按原插件的质量回退策略：从高质量开始逐级降低，直到 JPEG 体积落在阈值（4MB）以内。
+- (nullable NSData *)jpegDataForImage:(UIImage *)image {
+    if (!image) return nil;
+    const CGFloat qualities[] = {1.0, 0.85, 0.7, 0.55, 0.4, 0.25};
+    const NSUInteger maxBytes = 0x400 << 12; // 4MB
+    NSData *best = nil;
+    for (NSUInteger i = 0; i < sizeof(qualities) / sizeof(qualities[0]); i++) {
+        NSData *data = UIImageJPEGRepresentation(image, qualities[i]);
+        if (!data) continue;
+        if (data.length <= maxBytes) return data;
+        best = data;
+    }
+    return best;
 }
 
 #pragma mark - Translation Request
@@ -214,7 +262,7 @@ static NSString *ATMD5(NSString *input);
                                    image:(UIImage *)image
                                   prefs:(ATPreferences *)prefs
                              generation:(NSUInteger)generation {
-    NSString *boundary = [NSString stringWithFormat:@"----ActionLingo%@", [[NSUUID UUID] UUIDString]];
+    NSString *boundary = [NSString stringWithFormat:@"Boundary-%@", [[NSUUID UUID] UUIDString]];
     NSString *cuid = @"APICUID";
     NSString *mac = @"mac";
     NSString *version = @"3";
@@ -316,13 +364,19 @@ static NSString *ATMD5(NSString *input);
 
 #pragma mark - Debug
 
-- (void)debugDumpImageData:(NSData *)imageData {
+- (void)debugDumpImageData:(NSData *)imageData image:(UIImage *)image {
     NSString *dir = @"/var/mobile/Documents";
     NSFileManager *fm = [NSFileManager defaultManager];
     if (![fm fileExistsAtPath:dir]) {
         [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
     }
     [imageData writeToFile:[dir stringByAppendingPathComponent:@"ActionLingo_capture.jpg"] atomically:YES];
+
+    CGSize size = image ? image.size : CGSizeZero;
+    NSString *info = [NSString stringWithFormat:@"jpeg bytes: %lu\npixel size: %.0f x %.0f\nscale: %.2f\n",
+                      (unsigned long)imageData.length, size.width, size.height, image ? image.scale : 0];
+    [info writeToFile:[dir stringByAppendingPathComponent:@"ActionLingo_capture.txt"]
+           atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
 #pragma mark - MD5
