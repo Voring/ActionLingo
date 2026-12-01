@@ -14,6 +14,7 @@ ActionLingo_CFLAGS += -fobjc-arc
 ActionLingo_CFLAGS += -I.
 ActionLingo_CFLAGS += -ICommon
 ActionLingo_CFLAGS += -IURLScheme
+ActionLingo_CFLAGS += -Wno-deprecated-declarations
 
 ActionLingo_FRAMEWORKS += Foundation
 ActionLingo_FRAMEWORKS += CoreGraphics
