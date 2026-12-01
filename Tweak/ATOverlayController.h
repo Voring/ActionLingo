@@ -25,6 +25,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// 展示一条状态/错误提示。
 - (void)showMessage:(NSString *)message;
 
+/// 展示错误提示，并保留原始截图便于核对。
+- (void)showMessage:(NSString *)message sourceImage:(nullable UIImage *)sourceImage;
+
 /// 展示加载状态。
 - (void)showLoadingWithImage:(nullable UIImage *)image;
 
