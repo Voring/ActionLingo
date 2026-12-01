@@ -16,9 +16,13 @@ static NSString *ATMD5(NSString *input);
 @property (nonatomic, strong) UIWindow *overlayWindow;
 @property (nonatomic, strong) ATOverlayController *overlayController;
 @property (nonatomic, assign) NSUInteger generation;
+@property (nonatomic, copy) NSString *lastCaptureSource;
+@property (nonatomic, assign) CGFloat lastLuminance;
 
 - (nullable UIImage *)captureScreenImage;
 - (nullable UIImage *)renderVisibleWindows;
+- (nullable UIImage *)redrawImage:(UIImage *)image;
+- (CGFloat)meanLuminanceOfImage:(UIImage *)image;
 - (nullable NSData *)jpegDataForImage:(UIImage *)image;
 - (void)debugDumpImageData:(NSData *)imageData image:(UIImage *)image;
 @end
@@ -196,9 +200,8 @@ static BOOL ATImageUsable(UIImage *image) {
 }
 
 - (nullable UIImage *)captureScreenImage {
-    // 与原插件二进制完全一致的主链路：
+    // 与原插件二进制一致的主链路：
     // NSClassFromString(SSMainScreenSnapshotter) → snapshotterForScreen: → takeScreenshot → 解包 -image。
-    // 不实例化 SSScreenCapturer 等私有对象：其私有服务连接在析构时会拖垮 SpringBoard。
     Class snapshotClass = NSClassFromString(@"SSMainScreenSnapshotter");
     if (snapshotClass && [snapshotClass respondsToSelector:@selector(snapshotterForScreen:)]) {
         @try {
@@ -207,32 +210,87 @@ static BOOL ATImageUsable(UIImage *image) {
             if (snapshotter && [snapshotter respondsToSelector:@selector(takeScreenshot)]) {
                 id result = [snapshotter performSelector:@selector(takeScreenshot)];
                 UIImage *image = ATUnwrapImage(result);
-                if (ATImageUsable(image)) return image;
+                if (ATImageUsable(image)) {
+                    self.lastCaptureSource = @"snapshotter";
+                    return [self redrawImage:image];
+                }
             }
         } @catch (__unused NSException *exception) {
         }
     }
 
     // 公开接口兜底：把可见窗口的图层渲染到位图（不触碰私有截屏对象）。
-    return [self renderVisibleWindows];
+    UIImage *fallback = [self renderVisibleWindows];
+    if (ATImageUsable(fallback)) {
+        self.lastCaptureSource = @"windows";
+        return [self redrawImage:fallback];
+    }
+    self.lastCaptureSource = @"none";
+    return nil;
+}
+
+/// 私有截屏对象返回的位图有时不能直接编码为 JPEG，先用图形渲染器重绘到一张
+/// 全新的位图上，保证上传的是可解码、内容完整的图片（对齐原版 UIGraphicsImageRenderer 用法）。
+- (nullable UIImage *)redrawImage:(UIImage *)image {
+    if (!ATImageUsable(image)) return image;
+    CGSize size = image.size;
+    @try {
+        UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+        format.scale = image.scale > 0 ? image.scale : 1.0;
+        UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+        UIImage *redrawn = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+            [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
+        }];
+        return redrawn ?: image;
+    } @catch (__unused NSException *exception) {
+        return image;
+    }
 }
 
 - (nullable UIImage *)renderVisibleWindows {
-    UIWindowScene *scene = nil;
-    for (UIScene *s in [UIApplication sharedApplication].connectedScenes) {
-        if ([s isKindOfClass:[UIWindowScene class]]) { scene = (UIWindowScene *)s; break; }
+    NSMutableArray<UIWindow *> *windows = [NSMutableArray array];
+    for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+        if ([scene isKindOfClass:[UIWindowScene class]]) {
+            [windows addObjectsFromArray:[(UIWindowScene *)scene windows]];
+        }
     }
-    if (!scene) return nil;
+    if (windows.count == 0) return nil;
+
     CGRect bounds = [UIScreen mainScreen].bounds;
     UIGraphicsBeginImageContextWithOptions(bounds.size, NO, 0);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
-    for (UIWindow *window in scene.windows) {
+    for (UIWindow *window in windows) {
         if (window.isHidden) continue;
         [window.layer renderInContext:ctx];
     }
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return ATImageUsable(image) ? image : nil;
+}
+
+/// 采样计算平均亮度（0~1），用于在调试落盘里判断截图是否为纯黑/纯白/纯色空图。
+- (CGFloat)meanLuminanceOfImage:(UIImage *)image {
+    if (!image.CGImage) return -1;
+    size_t w = 32, h = 32;
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(NULL, w, h, 8, 0,
+                                              colorSpace,
+                                              kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(colorSpace);
+    if (!ctx) return -1;
+    CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), image.CGImage);
+    UInt8 *bytes = CGBitmapContextGetData(ctx);
+    if (!bytes) { CGContextRelease(ctx); return -1; }
+    long total = 0, count = 0;
+    for (size_t y = 0; y < h; y++) {
+        for (size_t x = 0; x < w; x++) {
+            size_t i = (y * w + x) * 4;
+            total += (long)(0.299 * bytes[i] + 0.587 * bytes[i + 1] + 0.114 * bytes[i + 2]);
+            count++;
+        }
+    }
+    CGContextRelease(ctx);
+    return (CGFloat)(total / (count * 255.0));
 }
 
 /// 按原插件的质量回退策略：从高质量开始逐级降低，直到 JPEG 体积落在阈值（4MB）以内。
@@ -290,6 +348,7 @@ static BOOL ATImageUsable(UIImage *image) {
     addField(@"mac", mac);
     addField(@"version", version);
     addField(@"paste", paste);
+    addField(@"erase", @"0");
     addField(@"sign", sign);
 
     [body appendData:[[NSString stringWithFormat:@"--%@\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
@@ -367,8 +426,12 @@ static BOOL ATImageUsable(UIImage *image) {
     [imageData writeToFile:[dir stringByAppendingPathComponent:@"ActionLingo_capture.jpg"] atomically:YES];
 
     CGSize size = image ? image.size : CGSizeZero;
-    NSString *info = [NSString stringWithFormat:@"jpeg bytes: %lu\npixel size: %.0f x %.0f\nscale: %.2f\n",
-                      (unsigned long)imageData.length, size.width, size.height, image ? image.scale : 0];
+    CGFloat luma = [self meanLuminanceOfImage:image];
+    self.lastLuminance = luma;
+    NSString *info = [NSString stringWithFormat:@"capture source: %@\njpeg bytes: %lu\npixel size: %.0f x %.0f\nscale: %.2f\nmean luminance: %.3f\n",
+                      self.lastCaptureSource ?: @"?",
+                      (unsigned long)imageData.length, size.width, size.height,
+                      image ? image.scale : 0, luma];
     [info writeToFile:[dir stringByAppendingPathComponent:@"ActionLingo_capture.txt"]
            atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
