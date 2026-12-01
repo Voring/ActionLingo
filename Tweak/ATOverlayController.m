@@ -148,10 +148,14 @@
 }
 
 - (void)showMessage:(NSString *)message {
+    [self showMessage:message sourceImage:nil];
+}
+
+- (void)showMessage:(NSString *)message sourceImage:(UIImage *)sourceImage {
     self.translationVisible = YES;
     self.loadingContainer.hidden = YES;
     [self.spinner stopAnimating];
-    self.imageView.image = nil;
+    self.imageView.image = sourceImage;
     self.messageLabel.text = message;
     self.messageContainer.hidden = (message.length == 0);
     [self rebuildTranslationOverlay];
