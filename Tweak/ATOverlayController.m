@@ -19,11 +19,19 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+    // 根视图保持透明且不吞触摸：空白区域 hitTest 穿透到下层应用，
+    // 只有按钮、图片等真正需要交互的控件才接收触摸。
+    self.view.backgroundColor = [UIColor clearColor];
     self.view.userInteractionEnabled = YES;
 
     [self buildSubviews];
     [self rebuildTranslationOverlay];
+}
+
+/// 触摸穿透：命中根视图自身（空白蒙版区域）时返回 nil，让事件继续传给下层窗口。
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    return hit == self.view ? nil : hit;
 }
 
 - (void)buildSubviews {
@@ -31,6 +39,9 @@
 
     _messageContainer = [[UIView alloc] init];
     _messageContainer.translatesAutoresizingMaskIntoConstraints = NO;
+    _messageContainer.userInteractionEnabled = NO;
+    _messageContainer.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+    _messageContainer.layer.cornerRadius = 10;
     [self.view addSubview:_messageContainer];
 
     _messageLabel = [[ATInsetLabel alloc] init];
@@ -43,6 +54,9 @@
 
     _loadingContainer = [[UIView alloc] init];
     _loadingContainer.translatesAutoresizingMaskIntoConstraints = NO;
+    _loadingContainer.userInteractionEnabled = NO;
+    _loadingContainer.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+    _loadingContainer.layer.cornerRadius = 10;
     [self.view addSubview:_loadingContainer];
 
     _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
@@ -69,6 +83,8 @@
     [_closeButton setTitle:@"✕" forState:UIControlStateNormal];
     [_closeButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     _closeButton.titleLabel.font = [UIFont systemFontOfSize:16];
+    _closeButton.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+    _closeButton.layer.cornerRadius = 16;
     _closeButton.translatesAutoresizingMaskIntoConstraints = NO;
     [_closeButton addTarget:self action:@selector(dismissOverlay) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:_closeButton];
@@ -81,6 +97,8 @@
 
         [_closeButton.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8],
         [_closeButton.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
+        [_closeButton.widthAnchor constraintEqualToConstant:32],
+        [_closeButton.heightAnchor constraintEqualToConstant:32],
 
         [_loadingContainer.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [_loadingContainer.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],

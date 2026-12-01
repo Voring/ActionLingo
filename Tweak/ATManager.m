@@ -71,6 +71,8 @@ static NSString *ATMD5(NSString *input);
             _overlayWindow = [[UIWindow alloc] init];
         }
         _overlayWindow.windowLevel = UIWindowLevelAlert;
+        _overlayWindow.backgroundColor = [UIColor clearColor];
+        _overlayWindow.opaque = NO;
         _overlayWindow.rootViewController = self.overlayController;
         _overlayWindow.hidden = YES;
     }
