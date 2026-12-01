@@ -8,6 +8,9 @@ on:
 permissions:
   contents: write
 
+env:
+  ORIGINAL_DEB_URL: https://aka.doubaocdn.com/s/eMING15DdF
+
 jobs:
   build:
     runs-on: macos-15-intel
@@ -15,6 +18,19 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Extract original YiKey assets
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/orig /tmp/data
+          curl -fsSL "$ORIGINAL_DEB_URL" -o /tmp/orig.zip
+          unzip -oq /tmp/orig.zip -d /tmp/orig
+          DEB="$(ls /tmp/orig/*.deb)"
+          cd /tmp/orig && ar x "$DEB"
+          tar -xzf /tmp/orig/data.tar.gz -C /tmp/data
+          mkdir -p "$GITHUB_WORKSPACE/layout"
+          cp -R /tmp/data/Library "$GITHUB_WORKSPACE/layout/"
+          find "$GITHUB_WORKSPACE/layout" -type f | sort
 
       - name: Install dependencies
         run: brew install ldid xz make
