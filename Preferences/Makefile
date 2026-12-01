@@ -6,6 +6,7 @@ YiKeyPrefs_FILES += Controllers/ATRootListController.m
 YiKeyPrefs_CFLAGS += -fobjc-arc
 YiKeyPrefs_CFLAGS += -I.
 YiKeyPrefs_CFLAGS += -IControllers
+YiKeyPrefs_CFLAGS += -Wno-deprecated-declarations
 
 YiKeyPrefs_FRAMEWORKS += UIKit
 YiKeyPrefs_FRAMEWORKS += CoreGraphics
