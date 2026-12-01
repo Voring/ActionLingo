@@ -51,7 +51,7 @@ jobs:
         run: |
           export THEOS="$HOME/theos"
           chmod +x ./build.sh
-          ./build.sh roothide
+          ./build.sh roothide 2>&1 | tee /tmp/build.log
 
       - name: Diagnostics
         if: always()
@@ -59,6 +59,13 @@ jobs:
           pwd
           ls -l packages 2>&1 || true
           ls -l out 2>&1 || true
+          { echo "=== BUILD LOG (last 300 lines) ==="; tail -n 300 /tmp/build.log 2>/dev/null || echo "no log"; } > build-log.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add build-log.txt 2>/dev/null || true
+          git commit -m "ci: build log [skip ci]" || true
+          git pull --rebase || true
+          git push || true
 
       - name: Upload deb artifact
         if: success()
